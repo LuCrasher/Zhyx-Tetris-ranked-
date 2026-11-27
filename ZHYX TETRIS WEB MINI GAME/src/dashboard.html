@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zhyx Bot — Painel de Administração</title>
+<style>
+  :root { --bg:#0a0e27; --card:#111731; --border:#232b4d; --accent:#8b5cf6; --text:#e5e7f0; --dim:#8b93b8; }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Segoe UI',Roboto,sans-serif; margin:0; padding:24px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h1 span { color:var(--accent); }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:24px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-bottom:18px; }
+  .card h2 { font-size:15px; color:var(--accent); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { padding:7px 10px; border-bottom:1px solid var(--border); text-align:left; }
+  th { color:var(--dim); }
+  .stat { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; }
+  .stat div { background:rgba(139,92,246,.08); border:1px solid var(--border); border-radius:8px; padding:10px 12px; font-size:12px; color:var(--dim); }
+  .stat b { font-size:16px; color:var(--text); }
+  label { display:block; color:var(--dim); font-size:12px; margin:8px 0 4px; }
+  select,input,textarea { width:100%; background:#0d1329; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 16px; font-size:13px; cursor:pointer; }
+  button.secondary { background:#26315e; }
+  .msg { margin-top:10px; color:var(--dim); font-size:12px; }
+  .login { max-width:340px; margin:60px auto; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+  <div id="loginBox" class="card login hidden">
+    <h1>🔐 <span>Zhyx Bot</span></h1>
+    <p class="sub">Painel protegido por senha. Entre para continuar.</p>
+    <label>Senha</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <br><br>
+    <button onclick="doLogin()">Entrar</button>
+    <div class="msg" id="loginMsg"></div>
+  </div>
+
+  <div id="app">
+    <h1>💎 Painel <span>Zhyx Bot</span></h1>
+    <p class="sub">Administração do bot de Discord — dados lidos direto do banco do bot.</p>
+
+    <div class="card">
+      <h2>📊 Status do bot</h2>
+      <div class="stat" id="status"></div>
+    </div>
+
+    <div class="card">
+      <h2>🏆 Top 10 — saldo (PTS)</h2>
+      <table id="topTable">
+        <thead><tr><th>#</th><th>Usuário</th><th>Saldo</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>⚙️ Servidores</h2>
+      <table id="guildTable">
+        <thead><tr><th>Servidor</th><th>Membros</th><th>Boas-vindas</th><th>Autorole</th><th>Logs</th><th>Streamer</th><th>Recursos ativos</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>📈 XP por servidor</h2>
+      <label>Servidor</label>
+      <select id="xpGuild" onchange="loadXp(this.value)"></select>
+      <table id="xpTable">
+        <thead><tr><th>#</th><th>ID do usuário</th><th>XP</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>📣 Anunciar mensagem</h2>
+      <label>Servidor</label>
+      <select id="annGuild" onchange="fillChannels()"></select>
+      <label>Canal de texto</label>
+      <select id="annChannel"></select>
+      <label>Mensagem</label>
+      <textarea id="annMsg" rows="3" placeholder="Texto que o bot vai enviar no canal..."></textarea>
+      <br><br>
+      <button onclick="announce()">Enviar mensagem</button>
+      <div class="msg" id="annMsgResult"></div>
+    </div>
+
+    <div class="card">
+      <button class="secondary" onclick="flush()">💾 Salvar banco agora</button>
+      <span class="msg" id="flushMsg"></span>
+    </div>
+  </div>
+
+<script>
+let GUILDS = [];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function call(path, opts = {}) {
+  const r = await fetch(path, opts);
+  if (r.status === 401) { showLogin(); throw new Error('auth'); }
+  return r.json();
+}
+
+function showLogin() {
+  $('app').classList.add('hidden');
+  $('loginBox').classList.remove('hidden');
+}
+
+async function doLogin() {
+  const r = await fetch('/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: $('pw').value })
+  });
+  const j = await r.json();
+  if (j.ok) location.reload();
+  else $('loginMsg').textContent = 'Senha incorreta.';
+}
+
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m`;
+}
+
+async function loadStatus() {
+  const st = await call('/api/status');
+  $('status').innerHTML = [
+    ['🤖 Bot', st.bot ? st.bot.tag : '—'],
+    ['🔌 Status', st.ready ? 'Online' : 'Conectando…'],
+    ['🛰️ Servidores', st.guilds],
+    ['👥 Membros', st.members],
+    ['⌨️ Comandos', st.commands],
+    ['⏱️ Uptime', fmtUptime(st.uptimeSec)],
+    ['💾 Usuários no banco', st.db.users],
+    ['📚 Guildas no banco', st.db.guilds]
+  ].map(([k, v]) => `<div><span>${k}</span><br><b>${v}</b></div>`).join('');
+}
+
+async function loadGuilds() {
+  const j = await call('/api/guilds');
+  GUILDS = j.guilds;
+  $('guildTable').querySelector('tbody').innerHTML = GUILDS.length ? GUILDS.map((g) => `
+    <tr>
+      <td>${esc(g.name)}</td>
+      <td>${g.memberCount}</td>
+      <td>${g.config.welcome ? '✅' : '—'}</td>
+      <td>${g.config.autoroleId ? '✅' : '—'}</td>
+      <td>${g.config.logChannelId ? '✅' : '—'}</td>
+      <td>${esc(g.config.streamerName || '—')}</td>
+      <td>${Object.entries(g.config.features).filter(([, v]) => v).map(([k]) => k).join(', ')}</td>
+    </tr>`).join('') : '<tr><td colspan="7">O bot ainda não está em nenhum servidor.</td></tr>';
+  $('xpGuild').innerHTML = GUILDS.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  $('annGuild').innerHTML = GUILDS.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+  if (GUILDS.length) { loadXp(GUILDS[0].id); fillChannels(); }
+}
+
+async function loadTop() {
+  const j = await call('/api/top');
+  $('topTable').querySelector('tbody').innerHTML = j.users.length
+    ? j.users.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.name || u.id)}</td><td>${u.balance} PTS</td></tr>`).join('')
+    : '<tr><td colspan="3">Sem saldo registrado.</td></tr>';
+}
+
+async function loadXp(guildId) {
+  const j = await call('/api/top?guild=' + guildId);
+  $('xpTable').querySelector('tbody').innerHTML = j.xp && j.xp.length
+    ? j.xp.map((u, i) => `<tr><td>${i + 1}</td><td>${esc(u.id)}</td><td>${u.xp}</td></tr>`).join('')
+    : '<tr><td colspan="3">Sem XP registrado.</td></tr>';
+}
+
+function fillChannels() {
+  const g = GUILDS.find((x) => x.id === $('annGuild').value);
+  $('annChannel').innerHTML = g && g.channels.length
+    ? g.channels.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')
+    : '<option value="">Nenhum canal de texto visível</option>';
+}
+
+async function announce() {
+  const guildId = $('annGuild').value, channelId = $('annChannel').value, message = $('annMsg').value.trim();
+  const j = await call('/api/announce', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ guildId, channelId, message })
+  });
+  $('annMsgResult').textContent = j.ok ? '✅ Mensagem enviada!' : '❌ ' + (j.error || 'Falha ao enviar.');
+}
+
+async function flush() {
+  const j = await call('/api/flush', { method: 'POST' });
+  $('flushMsg').textContent = j.ok ? '✅ Banco salvo em disco.' : '❌ Falha ao salvar.';
+}
+
+(async () => {
+  try {
+    await loadStatus();
+    await loadGuilds();
+    await loadTop();
+  } catch (e) {
+    if (e.message !== 'auth') {
+      $('app').classList.add('hidden');
+      $('loginBox').classList.remove('hidden');
+      $('loginBox').querySelector('.sub').textContent = 'Painel indisponível no momento.';
+    }
+  }
+})();
+</script>
+</body>
+</html>

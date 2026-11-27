@@ -1,0 +1,22 @@
+{
+  "name": "zhyx-discord-bot",
+  "version": "1.0.0",
+  "description": "Bot de Discord estilo Loritta: economia, perfil, XP, diversão, moderação, streamer, gamer e Spotify.",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "deploy": "node src/deploy-commands.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=18.17" },
+  "dependencies": {
+    "discord.js": "^14.16.0",
+    "dotenv": "^16.4.5",
+    "@discordjs/voice": "^0.18.0",
+    "ffmpeg-static": "^5.2.0",
+    "opusscript": "^0.1.0",
+    "play-dl": "^1.9.7",
+    "tweetnacl": "^1.0.3"
+  },
+  "private": true
+}
